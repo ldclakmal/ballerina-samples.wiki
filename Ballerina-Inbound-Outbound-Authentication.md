@@ -6,7 +6,7 @@
 
 ## 1. Ballerina Inbound Authentication
 
-### Inbound Auth Provider
+### 1.1. Inbound Auth Provider
 > `ballerina/auth`
 
 ```ballerina
@@ -22,35 +22,9 @@ public type InboundAuthProvider abstract object {
 };
 ```
 
-### Inbound Auth Handler
-> `ballerina/http`
+#### 1.1.1. Implementations
 
-```ballerina
-# Representation of inbound authentication handler for HTTP traffic.
-public type InboundAuthHandler abstract object {
-
-    # Checks if the request can be authenticated with the relevant `InboundAuthHandler` implementation.
-    #
-    # + req - `Request` instance
-    # + return - `true` if can be authenticated, else `false`
-    public function canHandle(Request req) returns boolean;
-
-    # Tries to authenticate the request with the relevant `InboundAuthHandler` implementation.
-    #
-    # + req - `Request` instance
-    # + return - `true` if authenticated successfully, else `false` or, `error` in case of errors
-    public function handle(Request req) returns boolean|error;
-};
-```
-
-#### Implementations
-
-1. Basic Auth
-2. JWT Auth
-3. LDAP Auth
-4. OAuth2
-
-##### 1. Basic Auth
+##### 1.1.1.1. Basic Auth
 
 ```ballerina
 public type InboundBasicAuthProvider object {
@@ -73,23 +47,7 @@ public type BasicAuthConfig record {|
 |};
 ```
 
-###### Sample
-
-```ballerina
-import ballerina/auth;
-import ballerina/http;
-
-auth:InboundBasicAuthProvider basicAuthProvider = new({});
-http:BasicAuthHandler basicAuthHandler= new(basicAuthProvider);
-
-listener http:Listener listenerEP = new(9090, config = {
-    auth: {
-        authHandlers: [basicAuthHandler]
-    }
-});
-```
-
-##### 2. JWT Auth
+##### 1.1.1.2. JWT Auth
 
 ```ballerina
 public type InboundJwtAuthProvider object {
@@ -118,31 +76,7 @@ public type JwtValidatorConfig record {|
 |};
 ```
 
-###### Sample
-
-```ballerina
-import ballerina/http;
-import ballerina/jwt;
-
-jwt:InboundJwtAuthProvider jwtAuthProvider = new({
-    issuer: "example",
-    audience: ["ballerina"],
-    certificateAlias: "ballerina",
-    trustStore: {
-        path: "${ballerina.home}/bre/security/ballerinaTruststore.p12",
-        password: "ballerina"
-    }
-});
-http:BearerAuthHandler jwtAuthHandler = new(jwtAuthProvider);
-
-listener http:Listener listenerEP = new(9090, config = {
-    auth: {
-        authHandlers: [jwtAuthHandler]
-    }
-});
-```
-
-##### 3. LDAP Auth
+##### 1.1.1.3. LDAP Auth
 
 ```ballerina
 public type InboundLdapAuthProvider object {
@@ -188,7 +122,187 @@ public type LdapConnectionConfig record {|
 |};
 ```
 
-###### Sample
+##### 1.1.1.4. OAuth2 Auth
+
+```ballerina
+public type InboundOAuth2Provider object {
+
+    *auth:InboundAuthProvider;
+
+    public http:Client introspectionClient;
+    public string? tokenTypeHint;
+
+    public function __init(IntrospectionServerConfig config) {
+        self.tokenTypeHint = config["tokenTypeHint"];
+        self.introspectionClient = new(config.url, config = config.clientConfig);
+    }
+
+    public function authenticate(string credential) returns boolean|error {
+        
+    }
+};
+
+public type IntrospectionServerConfig record {|
+    string url;
+    string tokenTypeHint?;
+    http:ClientEndpointConfig clientConfig = {};
+|};
+```
+
+***
+
+### 1.2. Inbound Auth Handler
+> `ballerina/http`
+
+```ballerina
+# Representation of inbound authentication handler for HTTP traffic.
+public type InboundAuthHandler abstract object {
+
+    # Checks if the request can be authenticated with the relevant `InboundAuthHandler` implementation.
+    #
+    # + req - `Request` instance
+    # + return - `true` if can be authenticated, else `false`
+    public function canHandle(Request req) returns boolean;
+
+    # Tries to authenticate the request with the relevant `InboundAuthHandler` implementation.
+    #
+    # + req - `Request` instance
+    # + return - `true` if authenticated successfully, else `false` or, `error` in case of errors
+    public function handle(Request req) returns boolean|error;
+};
+```
+
+#### 1.2.1. Implementations
+
+##### 1.2.1.1. Basic Auth Handler
+
+```ballerina
+public type BasicAuthHandler object {
+
+    *InboundAuthHandler;
+
+    public auth:InboundAuthProvider authProvider;
+
+    public function __init(auth:InboundAuthProvider authProvider) {
+        self.authProvider = authProvider;
+    }
+
+    # Checks if the provided request can be authenticated with Basic auth header.
+    #
+    # + req - Request object
+    # + return - `true` if authentication is a success, else `false`
+    public function canHandle(Request req) returns boolean {
+        if (req.hasHeader(AUTH_HEADER)) {
+            string headerValue = extractAuthorizationHeaderValue(req);
+            return headerValue.hasPrefix(auth:AUTH_SCHEME_BASIC);
+        }
+        return false;
+    }
+
+    # Authenticates the incoming request with the use of credentials passed as Basic auth header.
+    #
+    # + req - Request object
+    # + return - `true` if it is possible authenticate with basic auth, else `false`, or `error` in case of errors
+    public function handle(Request req) returns boolean|error {
+        string headerValue = extractAuthorizationHeaderValue(req);
+        string credential = headerValue.substring(5, headerValue.length()).trim();
+        var authProvider = self.authProvider;
+        if (authProvider is auth:InboundAuthProvider) {
+            return authProvider.authenticate(credential);
+        } else {
+            return prepareError("Outbound auth provider is configured for inbound authentication.");
+        }
+    }
+};
+```
+
+##### 1.2.1.2. Bearer Auth Handler
+
+```ballerina
+public type BearerAuthHandler object {
+
+    *InboundAuthHandler;
+
+    public auth:InboundAuthProvider authProvider;
+
+    public function __init(auth:InboundAuthProvider authProvider) {
+        self.authProvider = authProvider;
+    }
+
+    # Checks if the request can be authenticated with Bearer auth header.
+    #
+    # + req - `Request` instance
+    # + return - `true` if can be authenticated, else `false`
+    public function canHandle(Request req) returns boolean {
+        if (req.hasHeader(AUTH_HEADER)) {
+            string headerValue = extractAuthorizationHeaderValue(req);
+            return headerValue.hasPrefix(auth:AUTH_SCHEME_BEARER);
+        }
+        return false;
+    }
+
+    # Authenticates the incoming request with the use of credentials passed as Bearer auth header.
+    #
+    # + req - `Request` instance
+    # + return - `true` if authenticated successfully, else `false`, or `error` in case of errors
+    public function handle(Request req) returns boolean|error {
+        string headerValue = extractAuthorizationHeaderValue(req);
+        string credential = headerValue.substring(6, headerValue.length()).trim();
+        var authProvider = self.authProvider;
+        if (authProvider is auth:InboundAuthProvider) {
+            return authProvider.authenticate(credential);
+        } else {
+            return prepareError("Outbound auth provider is configured for inbound authentication.");
+        }
+    }
+};
+```
+
+***
+
+### 1.3. Samples
+
+#### 1.3.1. Basic Auth
+
+```ballerina
+import ballerina/auth;
+import ballerina/http;
+
+auth:InboundBasicAuthProvider basicAuthProvider = new({});
+http:BasicAuthHandler basicAuthHandler= new(basicAuthProvider);
+
+listener http:Listener listenerEP = new(9090, config = {
+    auth: {
+        authHandlers: [basicAuthHandler]
+    }
+});
+```
+
+#### 1.3.2. JWT Auth
+
+```ballerina
+import ballerina/http;
+import ballerina/jwt;
+
+jwt:InboundJwtAuthProvider jwtAuthProvider = new({
+    issuer: "example",
+    audience: ["ballerina"],
+    certificateAlias: "ballerina",
+    trustStore: {
+        path: "${ballerina.home}/bre/security/ballerinaTruststore.p12",
+        password: "ballerina"
+    }
+});
+http:BearerAuthHandler jwtAuthHandler = new(jwtAuthProvider);
+
+listener http:Listener listenerEP = new(9090, config = {
+    auth: {
+        authHandlers: [jwtAuthHandler]
+    }
+});
+```
+
+#### 1.3.3. LDAP Auth
 
 ```ballerina
 import ballerina/http;
@@ -227,11 +341,31 @@ listener http:Listener ep = new(9090, config = {
 });
 ```
 
+#### 1.3.4. OAuth2 Auth
+
+```ballerina
+import ballerina/oauth2;
+import ballerina/http;
+
+oauth2:IntrospectionServerConfig introspectionServerConfig = {
+    url: "https://localhost:9196/oauth2/token/introspect"
+};
+oauth2:InboundOAuth2Provider oauth2Provider = new(introspectionServerConfig);
+http:BearerAuthHandler oauth2Handler = new(oauth2Provider);
+
+listener http:Listener listenerEP = new(9090, config = {
+    auth: {
+        authHandlers: [oauth2Handler]
+    }
+});
+```
+
+***
 ***
 
 ## 2. Ballerina Outbound Authentication
 
-### Outbound Auth Provider
+### 2.1. Outbound Auth Provider
 > `ballerina/auth`
 
 ```ballerina
@@ -252,7 +386,9 @@ public type OutboundAuthProvider abstract object {
 };
 ```
 
-### Outbound Auth Handler
+***
+
+### 2.2. Outbound Auth Handler
 > `ballerina/http`
 
 ```ballerina
