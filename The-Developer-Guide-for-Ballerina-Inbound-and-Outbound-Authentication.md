@@ -1,4 +1,4 @@
-# The Developer Guide of Ballerina Inbound/Outbound Authentication
+This is the developer guide for Ballerina inbound and outbound authentication. Please refer this, when implementing a new authentication mechanism.
 
 1. [Ballerina Inbound Authentication](https://github.com/ldclakmal/ballerina-samples/wiki/1.-Ballerina-Inbound-Authentication) - This section describes how to secure Ballerina service with different authentication mechanisms.
 
